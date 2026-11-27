@@ -8,11 +8,11 @@ from dotenv import load_dotenv
 
 from chunking.schemas.models import MicroChunk
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import DEFAULT_MODEL, generate_text
+from graphrag.llm.openrouter_client import DEFAULT_MODEL, generate_text
 
 load_dotenv()
-if not settings.GEMINI_API_KEY:
-    raise ValueError("GEMINI_API_KEY not found in .env")
+if not settings.OPENROUTER_API_KEY:
+    raise ValueError("OPENROUTER_API_KEY not found in .env")
 
 CLEANING_MODEL = settings.CLEANING_MODEL or DEFAULT_MODEL
 
@@ -167,7 +167,7 @@ def clean_chunk(file_path: str, output_dir: str):
             json_mode=True,
         )
         if not content:
-            raise ValueError("Gemini returned empty content")
+            raise ValueError("OpenRouter returned empty content")
 
         cleaned_json = json.loads(content)
         

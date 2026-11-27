@@ -1,10 +1,10 @@
 """
 Shared pytest fixtures for the Enervera test suite.
 
-Integration tests hit real Pinecone + Gemini, so we pin a single event loop
-for the whole session — the genai SDK's async http client caches itself
-against the first loop it sees, and pytest-asyncio's per-function loops
-would cause the same "Event loop is closed" failure the main pipeline hit.
+Integration tests hit real Pinecone + OpenRouter, so we pin a single event loop
+for the whole session. The shared OpenRouter AsyncOpenAI client may retain
+HTTP resources associated with its event loop, so pytest-asyncio's per-function
+loops could cause "Event loop is closed" errors.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pytest
 
 # Episodic package's __init__ does the Windows TLS bootstrap (truststore)
 # before any HTTPS call. Importing it here ensures that runs before any
-# fixture / test tries to reach Pinecone or Gemini.
+# fixture / test tries to reach Pinecone or OpenRouter.
 import episodic  # noqa: F401
 
 

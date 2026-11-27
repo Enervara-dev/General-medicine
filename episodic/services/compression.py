@@ -2,7 +2,7 @@
 CompressionService — collapses redundant episode clusters into one prose summary.
 
 Trigger: any cluster with >=3 episodes about the same canonical entity is
-compressed via Gemini. Smaller clusters pass through untouched.
+compressed via OpenRouter. Smaller clusters pass through untouched.
 
 Clustering key is intentionally simple (category + lowercased first
 entity-name) because we run it on small result sets (≤20 episodes). For a
@@ -15,7 +15,7 @@ import json
 import logging
 from collections import defaultdict
 
-from graphrag.llm.gemini_client import generate_text_async
+from graphrag.llm.openrouter_client import generate_text_async
 
 from episodic.config import EpisodicConfig
 from episodic.prompts.compression import COMPRESSION_SYSTEM_PROMPT

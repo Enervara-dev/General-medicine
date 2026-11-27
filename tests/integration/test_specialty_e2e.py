@@ -2,7 +2,7 @@
 TASK 5 — live end-to-end validation of the unified API for all 7 specialties.
 
 Exercises the REAL flow through the real FastAPI app + lifespan (same pattern
-as tests/integration/test_api_chat.py): real Gemini (gatekeeper + answer
+as tests/integration/test_api_chat.py): real OpenRouter (gatekeeper + answer
 generation), real Pinecone (GM's own account for general_medicine, the
 shared specialist account for the other 6), real session layer. Neo4j stays
 disabled (GRAPH_RETRIEVAL_ENABLED unset -> false) and no user_id is ever

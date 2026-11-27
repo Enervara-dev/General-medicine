@@ -17,7 +17,7 @@ import logging
 from typing import Awaitable, Callable, Optional, Sequence
 
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import MediaLike, generate_text_async
+from graphrag.llm.openrouter_client import MediaLike, generate_text_async
 
 from app.services.media.types import (
     ImageCategory,

@@ -1,5 +1,5 @@
 """
-ExtractorService — utterance → EpisodeCandidate via Gemini.
+ExtractorService — utterance → EpisodeCandidate via OpenRouter.
 
 Returns None when the model decides the utterance has no clinical content
 (store_memory=false). The caller treats None as "drop, do not store".
@@ -11,7 +11,7 @@ import json
 import logging
 from typing import Optional
 
-from graphrag.llm.gemini_client import generate_text_async
+from graphrag.llm.openrouter_client import generate_text_async
 
 from episodic.config import EpisodicConfig
 from episodic.prompts.extraction import EXTRACTION_SYSTEM_PROMPT

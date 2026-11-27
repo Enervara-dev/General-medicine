@@ -1,21 +1,20 @@
+
 import logging
 from typing import Optional
 
-from graphrag.llm.gemini_client import generate_text
+from graphrag.llm.openrouter_client import OpenRouterError, generate_text
 from chunking.llm.providers.base import BaseLLMProvider
 
 logger = logging.getLogger(__name__)
 
 
-class GeminiClient(BaseLLMProvider):
+class OpenRouterClient(BaseLLMProvider):
     """
-    Structured-JSON extraction provider backed by Google Gemini.
+    Structured-JSON extraction provider backed by OpenRouter.
     """
 
-    def __init__(self, api_key: str, model_name: str):
-        super().__init__(api_key, model_name)
-        # api_key is accepted for interface symmetry; the shared client reads
-        # GEMINI_API_KEY from settings.
+    def __init__(self, model_name: str):
+        super().__init__(model_name)
 
     def generate_json(self, prompt: str, schema_json: str) -> tuple[Optional[str], str]:
         full_prompt = f"""
@@ -33,27 +32,25 @@ CRITICAL RULES (NON-NEGOTIABLE)
 - Must strictly follow the schema
 
 2. FULL ENTITY RECALL (MANDATORY)
-- Extract ALL clinical entities present in the text
+- Extract ALL clinical entities present in the text.
 - Do NOT miss:
-  - diseases
+  - diseases and syndromes
   - symptoms
-  - drugs (individual + classes)
-  - procedures
-  - diagnostic tests
-  - biological mechanisms (e.g., receptors like 5-HT3, NK1)
-  - syndromes
-- If entities exist and you return less than 8 → you FAILED
+  - drugs and drug classes (represent as intervention where appropriate)
+  - procedures and diagnostic tests (represent as clinical_process where appropriate)
+  - biological mechanisms and receptors (e.g., 5-HT3, NK1)
+  - risk factors and biomarkers
+  - anatomical entities
+- Use ONLY entity types permitted by the output schema.
+- Every chunk MUST contain at least 5 entities.
+- Prioritize complete entity recall without inventing entities.
 
 3. RELATION DENSITY (MANDATORY)
-- Every entity must participate in ≥1 relation if logically possible
-- Extract ALL meaningful relations:
-  - causes
-  - treats
-  - associated_with
-  - diagnosed_by
-  - mediated_by
-  - contraindicated_with
-- If relations are sparse → you FAILED
+- Every entity should participate in at least one meaningful relation whenever logically possible.
+- Extract all meaningful relations using ONLY the relation types permitted by the output schema.
+- Prefer accurate relations over speculative ones.
+- Every relation source and target must refer to an entity name in the same chunk.
+- Ensure the number of relations is at least half the number of entities.
 
 4. STRUCTURE-AWARE SPLITTING
 - If input contains MULTIPLE clinical concepts:
@@ -100,6 +97,7 @@ Before returning JSON, verify:
 - Did I split multiple concepts into separate chunks?
 - Is there any noise or irrelevant text included?
 - Is JSON strictly valid?
+- Do all entity types and relation types comply with the output schema?
 
 If ANY answer is NO → FIX before output.
 
@@ -118,6 +116,10 @@ INPUT TEXT
                 json_mode=True,
             )
             return content, ""
-        except Exception as e:
-            logger.warning(f"Gemini provider failed on model {self.model_name}: {e}")
-            return None, str(e)
+        except OpenRouterError as exc:
+            logger.warning(
+                "OpenRouter provider failed on model %s: %s",
+                self.model_name,
+                type(exc).__name__,
+            )
+            return None, "OpenRouter model request failed"

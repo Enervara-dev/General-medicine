@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import ClassVar, Literal
 
 from dotenv import load_dotenv
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Load `.env` once at import so legacy modules that read `os.getenv` directly
@@ -106,17 +107,21 @@ class Settings(BaseSettings):
     # re-enable once the graph is back.
     GRAPH_RETRIEVAL_ENABLED: bool = False
 
-    # ----- Google Gemini (LLM provider: answer, classifier, analyzer, extraction, cleaning) -----
-    GEMINI_API_KEY: str | None = None
+    # ----- OpenRouter (LLM provider) -----
+    OPENROUTER_API_KEY: str | None = None
+    OPENROUTER_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=600)
+    OPENROUTER_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
+    OPENROUTER_RETRY_BASE_SECONDS: float = Field(default=1.0, gt=0, le=30)
 
-    # Most LLM roles use gemini-2.5-flash-lite. The final answer uses the heavier
-    # gemini-2.5-flash for better clinical synthesis. Override any role via env.
-    ANSWER_MODEL: str = "gemini-2.5-flash"
-    EXTRACTION_MODEL: str = "gemini-2.5-flash-lite"
-    CLEANING_MODEL: str = "gemini-2.5-flash-lite"
-    CLASSIFIER_MODEL: str = "gemini-2.5-flash-lite"
-    QUERY_ANALYZER_MODEL: str = "gemini-2.5-flash-lite"
-    SUMMARIZATION_MODEL: str = "gemini-2.5-flash-lite"
+    # All models are accessed through OpenRouter.
+    # Override individual roles through their environment variables.
+    ANSWER_MODEL: str = "openai/gpt-4o"
+    EXTRACTION_MODEL: str = "openai/gpt-4o"
+    CLEANING_MODEL: str = "openai/gpt-4o"
+    CLASSIFIER_MODEL: str = "openai/gpt-4o"
+    QUERY_ANALYZER_MODEL: str = "openai/gpt-4o"
+    QUERY_ANALYZER_FALLBACK_MODEL: str = "google/gemini-2.5-flash-lite"
+    SUMMARIZATION_MODEL: str = "openai/gpt-4o"
 
     # ----- Media / image upload (multimodal input) -----
     # Master switch for the /chat/image endpoint. When false the route returns
@@ -131,8 +136,8 @@ class Settings(BaseSettings):
     # Swap the storage backend (S3/GCS) without touching this path.
     MEDIA_STORAGE_DIR: str = "data/uploads"
     # Multimodal-capable model for image classification + understanding.
-    # Defaults to the fuller flash model for stronger vision; override per env.
-    VISION_MODEL: str = "gemini-2.5-flash"
+    # Defaults to GPT-4o for multimodal understanding; override per env.
+    VISION_MODEL: str = "openai/gpt-4o"
 
     # Legacy — kept readable for backward compat but no longer required.
     OPEN_ROUTER_KEY: str | None = None
@@ -243,10 +248,10 @@ class Settings(BaseSettings):
     # is passed on the CLI.
     EPISODIC_MEMORY_ENABLED: bool = True
     PINECONE_EPISODIC_INDEX_NAME: str = "episodicmemory"
-    EPISODIC_EXTRACTION_MODEL: str = "gemini-2.5-flash-lite"
-    EPISODIC_CLARIFICATION_MODEL: str = "gemini-2.5-flash-lite"
-    EPISODIC_CONTRADICTION_MODEL: str = "gemini-2.5-flash-lite"
-    EPISODIC_COMPRESSION_MODEL: str = "gemini-2.5-flash-lite"
+    EPISODIC_EXTRACTION_MODEL: str = "openai/gpt-4o"
+    EPISODIC_CLARIFICATION_MODEL: str = "openai/gpt-4o"
+    EPISODIC_CONTRADICTION_MODEL: str = "openai/gpt-4o"
+    EPISODIC_COMPRESSION_MODEL: str = "openai/gpt-4o"
     EPISODIC_DEFAULT_TOP_K: int = 20      # how many to pull from Pinecone before rerank
     EPISODIC_DEFAULT_RETURN_K: int = 5    # how many to return after rerank + compression
     EPISODIC_DECAY_HALF_LIFE_DAYS: int = 14
@@ -267,9 +272,9 @@ class Settings(BaseSettings):
     # the behavior this unification removes. See validate_required() below,
     # which adds NEO4J_PASSWORD back to the requirement ONLY when the flag is on.
     _REQUIRED_BY_MODE: ClassVar[dict[Mode, tuple[str, ...]]] = {
-        "cli": ("PINECONE_API_KEY", "GEMINI_API_KEY"),
-        "api": ("PINECONE_API_KEY", "GEMINI_API_KEY"),
-        "ingest": ("PINECONE_API_KEY", "GEMINI_API_KEY"),
+        "cli": ("PINECONE_API_KEY", "OPENROUTER_API_KEY"),
+        "api": ("PINECONE_API_KEY", "OPENROUTER_API_KEY"),
+        "ingest": ("PINECONE_API_KEY", "OPENROUTER_API_KEY"),
     }
 
     def validate_required(self, mode: Mode) -> None:
@@ -309,7 +314,8 @@ class Config:
     NEO4J_URI = settings.NEO4J_URI
     NEO4J_USER = settings.NEO4J_USERNAME
     NEO4J_PWD = settings.NEO4J_PASSWORD
-    GEMINI_API_KEY = settings.GEMINI_API_KEY
+
+    OPENROUTER_API_KEY = settings.OPENROUTER_API_KEY
     OPEN_ROUTER_KEY = settings.OPEN_ROUTER_KEY  # legacy
 
 

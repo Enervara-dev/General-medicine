@@ -1,5 +1,5 @@
 """
-Streaming Gemini-backed answer generator used by the GraphRAG pipeline.
+Streaming OpenRouter-backed answer generator used by the GraphRAG pipeline.
 """
 
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import (
+from graphrag.llm.openrouter_client import (
     DEFAULT_MODEL,
     generate_stream,
     get_client,
@@ -18,9 +18,9 @@ from graphrag.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-class GeminiLLM:
+class OpenRouterLLM:
     def __init__(self):
-        # Fail fast if the API key is missing.
+        # Fail fast if the OpenRouter API key is missing.
         get_client()
         self._model = settings.ANSWER_MODEL or DEFAULT_MODEL
 
@@ -41,7 +41,7 @@ class GeminiLLM:
         risk_level: str = "none",
     ):
         """
-        Streaming Gemini answer for the legacy CLI path.
+        Streaming OpenRouter answer for the legacy CLI path.
 
         The system prompt is built via the same layered composer the FastAPI
         path uses — `app.services.orchestration.prompt_layers` — so both
@@ -93,7 +93,7 @@ USER QUESTION: {query_text}
         response_mode: str = "generative_answer",
     ):
         """
-        Streaming Gemini answer as validated UI blocks (NDJSON STAGE-4 path).
+        Streaming OpenRouter answer as validated UI blocks (NDJSON STAGE-4 path).
 
         Same prompt assembly + single-source-of-truth system prompt as
         ``generate_response``, but the raw token stream is fed through the
@@ -173,15 +173,18 @@ USER QUESTION: {query_text}
             print("\n\n" + "=" * 80 + "\n")
             return answer
 
-        except Exception as e:
-            logger.error(f"\nLLM Error: {e}")
-            return None
+        except Exception as exc:
+            logger.error(
+                "OpenRouter streaming failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            raise
 
 
 def _split_messages(messages: list[dict[str, str]]) -> tuple[str | None, str]:
     """
     Collapse an OpenAI-style messages array into (system_instruction, user_prompt)
-    that Gemini's generate_content API expects.
+    that the OpenRouter chat completions API expects.
 
     System messages are concatenated into the system_instruction. The remaining
     user/assistant turns are joined into a single user prompt with role prefixes

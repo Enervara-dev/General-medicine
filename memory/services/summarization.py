@@ -16,12 +16,12 @@ import logging
 from typing import Iterable
 
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import DEFAULT_LITE_MODEL, generate_text_async
+from graphrag.llm.openrouter_client import DEFAULT_MODEL, generate_text_async
 from memory.schemas.state import PatientStateSnapshot
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = getattr(settings, "SUMMARIZATION_MODEL", None) or DEFAULT_LITE_MODEL
+_DEFAULT_MODEL = getattr(settings, "SUMMARIZATION_MODEL", None) or DEFAULT_MODEL
 
 _SYSTEM_PROMPT = """You write the 'Current Patient State' paragraph for a
 medical assistant. Two short paragraphs maximum. No lists, no headings.
@@ -40,7 +40,7 @@ class SummarizationService:
         model: str = _DEFAULT_MODEL,
         timeout_s: float = 15.0,
     ) -> None:
-        self._api_key = api_key or settings.GEMINI_API_KEY
+        self._api_key = api_key or settings.OPENROUTER_API_KEY
         self._model = model
         self._timeout = timeout_s
 
@@ -64,7 +64,10 @@ class SummarizationService:
             )
             return (content or "").strip() or self.render_template(snapshot)
         except Exception as exc:
-            logger.warning("Summarization LLM failed (%s); using template fallback.", exc)
+            logger.warning(
+                "Summarization LLM failed (error_type=%s); using template fallback.",
+                type(exc).__name__,
+            )
             return self.render_template(snapshot)
 
     @staticmethod

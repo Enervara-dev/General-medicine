@@ -25,7 +25,7 @@ services:
     healthCheckPath: /health
     envVars:
       # --- secrets (set in dashboard) ---
-      - key: GEMINI_API_KEY
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: PINECONE_API_KEY
         sync: false

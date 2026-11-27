@@ -1,6 +1,6 @@
 # Enervera Medical GraphRAG
 
-A clinical question-answering service that fuses dense vector search (Pinecone), a structured medical knowledge graph (Neo4j), Redis-backed short-term session memory, and a Pinecone-backed long-term episodic memory — exposed as an async **FastAPI** service that streams Gemini answers behind a multi-stage safety, routing, and retrieval pipeline.
+A clinical question-answering service that fuses dense vector search (Pinecone), a structured medical knowledge graph (Neo4j), Redis-backed short-term session memory, and a Pinecone-backed long-term episodic memory — exposed as an async **FastAPI** service that streams OpenRouter-powered answers behind a multi-stage safety, routing, and retrieval pipeline.
 
 
 
@@ -52,7 +52,7 @@ A clinical question-answering service that fuses dense vector search (Pinecone),
 
   Stage -2: Memory Load        Stage -1: Gatekeeper       Stage 0: Routing
   SessionManager (async)       MedicalQueryAnalyzer       decide_routing()
-  Redis-backed; builds         Gemini (gemini-2.5-flash-lite)  MEMORY_FIRST vs
+  Redis-backed; builds         OpenRouter (GPT-4o; Gemini 2.5 Flash Lite fallback)  MEMORY_FIRST vs
   augmented retrieval query    intent / risk / action     HYBRID_RAG
 
        │                            │                            │
@@ -77,8 +77,8 @@ A clinical question-answering service that fuses dense vector search (Pinecone),
                     │
                     ▼
             Stage 4: LLM Synthesis
-            Gemini async (non-stream) OR sync-iterator → async-generator
-            bridge for SSE streaming (/chat/stream)
+            OpenRouter async client for non-streaming and native async
+            streaming responses (/chat/stream)
                     │
                     ▼
             Stage 5: Episodic Ingest    (fire-and-forget asyncio.create_task)
@@ -92,8 +92,8 @@ All I/O on the request path is awaitable. The only sync clients in the project (
 ## Features
 
 - **Async-native FastAPI service** — `/chat`, `/chat/stream` (SSE), `/health`, `/healthz/ready`, `/metrics`, plus the full episodic memory API under `/episodic/*`.
-- **Token streaming over SSE** — Gemini's sync stream is bridged into an `asyncio.Queue`-driven async generator so the first token reaches the client within ~1–2 s.
-- **Two-tier query understanding** — LLM gatekeeper (Gemini Flash) for safety + a fast rule-first router for retrieval shaping.
+- **Token streaming over SSE** — OpenRouter's native async stream is forwarded through an async generator so tokens can be forwarded without a synchronous-to-asynchronous bridge.
+- **Two-tier query understanding** — LLM gatekeeper (OpenRouter GPT-4o) for safety + a fast rule-first router for retrieval shaping.
 - **Adaptive routing** — `MEMORY_FIRST` skips expensive retrieval for greetings and follow-ups; `HYBRID_RAG` engages full vector + graph for new medical topics.
 - **Drug-interaction aware** — 2-hop Neo4j traversal and chunk-level drug-pair boosting for multi-drug queries.
 - **Short-term session memory** — Redis-backed conversation state with rolling summarization and graceful in-memory fallback.
@@ -113,7 +113,7 @@ All I/O on the request path is awaitable. The only sync clients in the project (
 | Knowledge graph | Neo4j Aura (TLS, `neo4j+s://`) — same driver works against a local `bolt://` instance for dev |
 | Short-term memory | Redis 5 (`redis.asyncio`, `orjson` serialization, 2-hour TTL) |
 | Long-term memory | Pinecone (`episodicmemory` index, per-user namespace) |
-| LLM | Google Gemini via `google-genai` — final **answer** on `gemini-2.5-flash`; gatekeeper / classifier / memory roles on `gemini-2.5-flash-lite` |
+| LLM | OpenRouter via the OpenAI-compatible `openai` SDK — GPT-4o is the default primary model; the query analyzer falls back to `google/gemini-2.5-flash-lite` when needed |
 | Structured logging | structlog (JSON) bridged into stdlib `logging` |
 | PDF parsing | PyMuPDF (`fitz`) |
 | Data validation | Pydantic v2 + pydantic-settings |
@@ -121,7 +121,7 @@ All I/O on the request path is awaitable. The only sync clients in the project (
 | Deploy target | Render (Web Service, Docker runtime) |
 | Language | Python 3.10+ |
 
-The final **answer** (`ANSWER_MODEL`) runs on `gemini-2.5-flash` for stronger clinical synthesis; every other role — gatekeeper, classifier, episodic compression, gist generation, summarizer — uses `gemini-2.5-flash-lite`. Override any role via the matching `*_MODEL` env var.
+GPT-4o (`openai/gpt-4o`) is the default model for answer generation, query analysis, classification, extraction, cleaning, summarization, vision, and episodic tasks. The query analyzer uses `google/gemini-2.5-flash-lite` as its fallback. Override model roles through their matching `*_MODEL` environment variables.
 
 ---
 
@@ -147,7 +147,7 @@ RAG/
 │   ├── services/
 │   │   ├── orchestration/pipeline.py     # AsyncOrchestrator (run + stream)
 │   │   ├── memory/session.py             # async drop-in for SessionMemoryAdapter
-│   │   └── llm/streaming.py              # sync-iter → async-gen bridge
+│   │   └── llm/streaming.py              # native async OpenRouter streaming
 │   └── schemas/
 │       ├── chat.py                       # ChatRequest, ChatResponse, ChatStreamEvent
 │       └── common.py                     # ErrorResponse, HealthStatus, MetricsSnapshot
@@ -158,7 +158,7 @@ RAG/
 │   ├── processors/entity_processor.py
 │   ├── query_understanding/{analyzer,query_config,query_types,routing}.py
 │   ├── memory/session_adapter.py         # sync facade — used only by the legacy CLI
-│   ├── llm/gemini_client.py              # generate_text, generate_text_async, generate_stream
+│   ├── llm/openrouter_client.py          # OpenRouter text and streaming helpers
 │   ├── config/settings.py
 │   └── utils/{logger,rate_limit}.py
 │
@@ -207,7 +207,7 @@ RAG/
   - the episodic memory index (default name `episodicmemory`)
 - **Neo4j Aura** instance (recommended — copy the `neo4j+s://` URI from the Aura console). A local `bolt://127.0.0.1:7687` instance works the same way for offline dev.
 - **Redis** instance — the service starts without it but loses short-term session persistence
-- **Google Gemini** API key
+- **OpenRouter** API key
 
 ---
 
@@ -236,7 +236,7 @@ Copy `.env.example` to `.env` and fill the secrets in. Service-relevant variable
 
 ```env
 # --- LLM ---
-GEMINI_API_KEY=...                       # required; powers every LLM role
+OPENROUTER_API_KEY=...                   # required; powers every LLM role
 
 # --- Pinecone ---
 PINECONE_API_KEY=...
@@ -282,7 +282,7 @@ Walks `documents/`, runs `DocumentProcessingPipeline.process_pdf` per file, and 
 python scripts/clean_chunks.py
 ```
 
-A second LLM pass (Gemini Flash) normalizes entity types and relation types against a fixed clinical vocabulary, removes duplicates, and re-validates against `MicroChunk`. Output: `chunking/output/v2_cleaned/`.
+A second LLM pass (OpenRouter model) normalizes entity types and relation types against a fixed clinical vocabulary, removes duplicates, and re-validates against `MicroChunk`. Output: `chunking/output/v2_cleaned/`.
 
 ### 3. Ingest to Pinecone
 
@@ -483,7 +483,7 @@ For a query like **"Can I take ibuprofen with my fever?"** in an existing sessio
 5. **Entity extraction (Stage 2)** — `ibuprofen`, `fever`, and related entities are flattened. Chunks containing multiple query drugs are promoted.
 6. **Graph traversal (Stage 3)** — `await asyncio.to_thread(neo4j.retrieve_relations, ...)` returns 2-hop paths like `ibuprofen -[INCREASES_RISK_OF]→ gi_bleeding -[COMPLICATES]→ heart_disease`.
 7. **Episodic context (Stage 3.5)** — `await episodic.context_pipeline.build(...)` returns compressed prior episodes from this user's Pinecone namespace.
-8. **LLM synthesis (Stage 4)** — `assemble_memory_payload` builds the token-budgeted prompt; Gemini streams tokens over SSE (or is awaited end-to-end for `/chat`).
+8. **LLM synthesis (Stage 4)** — `assemble_memory_payload` builds the token-budgeted prompt; OpenRouter streams tokens over SSE (or is awaited end-to-end for `/chat`).
 9. **Episodic ingest (Stage 5)** — fire-and-forget `asyncio.create_task(episodic.ingest_pipeline.run(...))`; client response is not blocked.
 10. **Session save (Stage 5b)** — `extract_state` parses the user turn for new clinical entities, both turns appended, `maybe_summarize` compresses older turns past the 8-turn threshold, persisted back to Redis.
 
@@ -553,7 +553,7 @@ services:
     region: oregon
     healthCheckPath: /health
     envVars:
-      - key: GEMINI_API_KEY        # secret — set in Render dashboard
+      - key: OPENROUTER_API_KEY    # secret — set in Render dashboard
         sync: false
       - key: PINECONE_API_KEY
         sync: false
@@ -612,7 +612,7 @@ Render's Starter plan idles inactive containers — first request after a sleep 
 # Unit tests — pure logic, no network
 pytest tests/unit/ -v
 
-# Integration tests — hit real Pinecone + Neo4j + Redis + Gemini
+# Integration tests — hit real Pinecone + Neo4j + Redis + OpenRouter
 pytest -m episodic_integration -v
 
 # FastAPI end-to-end (httpx + ASGITransport, no port bind)

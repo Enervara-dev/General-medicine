@@ -15,6 +15,8 @@ class OutputValidator:
         try:
             # First gate: JSON Parsing Validity
             data = json.loads(raw_json)
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object at the root")
             
             # Second gate: Strict Pydantic Schema Validation
             parsed_data = ExtractedClinicalData(**data)

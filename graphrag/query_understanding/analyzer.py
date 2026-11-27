@@ -1,9 +1,10 @@
 import json
 import logging
 
+from app.core.exceptions import UpstreamUnavailable
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import (
-    DEFAULT_LITE_MODEL,
+from graphrag.llm.openrouter_client import (
+    OpenRouterError,
     generate_text,
     generate_text_async,
 )
@@ -343,70 +344,197 @@ OUTPUT FORMAT  (STRICT JSON only)
 
 class MedicalQueryAnalyzer:
     def __init__(self):
-        self.api_key = settings.GEMINI_API_KEY
+        self.api_key = settings.OPENROUTER_API_KEY
+        self.model = settings.QUERY_ANALYZER_MODEL
+        self.fallback_model = settings.QUERY_ANALYZER_FALLBACK_MODEL
+
         if not self.api_key:
-            logger.warning("GEMINI_API_KEY not set in .env")
-        self.model = settings.QUERY_ANALYZER_MODEL or DEFAULT_LITE_MODEL
+            logger.warning("OPENROUTER_API_KEY is not configured")
+
+    @staticmethod
+    def _parse_analysis(content: str) -> dict:
+        if not content:
+            raise ValueError("Empty analyzer response")
+
+        result = json.loads(content)
+
+        if not isinstance(result, dict):
+            raise ValueError("Analyzer response must be a JSON object")
+        required_fields = {
+            "domain",
+            "intent",
+            "risk_level",
+            "risk_reason",
+            "medical_entities",
+            "original_query",
+            "rewritten_query",
+            "answer_style",
+            "response_mode",
+            "response_depth",
+            "leading_diagnosis",
+            "diagnostic_confidence",
+            "needs_followup",
+            "followup_questions",
+            "final_action",
+        }
+
+        missing = required_fields - result.keys()
+        if missing:
+            raise ValueError(
+                f"Analyzer response missing required fields: {sorted(missing)}"
+            )
+
+        allowed_values = {
+            "domain": {"health", "non-medical"},
+            "intent": {
+                "symptom_query", "diagnosis_query", "medication_query",
+                "treatment_query", "condition_explanation", "lab_interpretation",
+                "prognosis_query", "prevention_query", "lifestyle_query",
+                "procedure_query", "comparison_query", "risk_assessment",
+                "followup_query", "greeting", "emergency", "unknown",
+            },
+            "risk_level": {"none", "low", "medium", "high", "critical"},
+            "answer_style": {"factual", "educational"},
+            "response_mode": {"binary_decision", "generative_answer"},
+            "response_depth": {"short", "medium", "long"},
+            "final_action": {
+                "retrieve", "route_to_followup", "refuse",
+                "emergency_redirect", "mental_health_crisis",
+            },
+        }
+
+        for field, allowed in allowed_values.items():
+            value = result[field]
+            if not isinstance(value, str) or value not in allowed:
+                raise ValueError(f"Invalid analyzer field: {field}")
+        critical_actions = {
+            "emergency_redirect",
+            "mental_health_crisis",
+        }
+
+        if result["risk_level"] == "critical":
+            if result["intent"] != "emergency":
+                raise ValueError(
+                    "Critical risk must have emergency intent"
+                )
+            if result["final_action"] not in critical_actions:
+                raise ValueError(
+                    "Critical risk must use an emergency action"
+                )
+        elif (
+            result["intent"] == "emergency"
+            or result["final_action"] in critical_actions
+        ):
+            raise ValueError(
+                "Emergency intent and actions require critical risk"
+            )
+        string_fields = {
+            "risk_reason",
+            "original_query",
+            "rewritten_query",
+            "leading_diagnosis",
+        }
+
+        for field in string_fields:
+            if not isinstance(result[field], str):
+                raise ValueError(f"Analyzer field must be a string: {field}")
+
+        confidence = result["diagnostic_confidence"]
+        if type(confidence) is not int or not 0 <= confidence <= 100:
+            raise ValueError("Invalid diagnostic_confidence")
+
+        if type(result["needs_followup"]) is not bool:
+            raise ValueError("Invalid needs_followup")
+
+        if not isinstance(result["followup_questions"], list) or not all(
+            isinstance(item, str) for item in result["followup_questions"]
+        ):
+            raise ValueError("Invalid followup_questions")
+
+        entity_fields = {
+            "symptoms", "drugs", "conditions", "allergies",
+            "duration", "severity", "negated",
+        }
+
+        entities = result["medical_entities"]
+        if not isinstance(entities, dict):
+            raise ValueError("medical_entities must be an object")
+
+        if not entity_fields.issubset(entities):
+            raise ValueError("medical_entities is missing required fields")
+
+        for field in entity_fields:
+            if not isinstance(entities[field], list) or not all(
+                isinstance(item, str) for item in entities[field]
+            ):
+                raise ValueError(f"Invalid medical_entities field: {field}")
+
+        return result
 
     def analyze(self, query_text: str, *, system_prompt: str | None = None) -> dict:
-        """
-        ``system_prompt`` selects the gatekeeper prompt to use. Defaults to the
-        module-level ``SYSTEM_PROMPT`` (general-medicine behavior, unchanged)
-        when omitted — this preserves every existing caller's behavior
-        byte-for-byte. Callers that resolve a specialty pass
-        ``specialty_config.gatekeeper_system_prompt`` instead.
-        """
+        """Analyze a medical query using the primary model and configured fallback."""
         if not self.api_key:
-            return {"error": "API key missing"}
-
-        try:
-            content = generate_text(
-                query_text,
-                model=self.model,
-                system_instruction=system_prompt or SYSTEM_PROMPT,
-                temperature=0,
-                json_mode=True,
+            raise UpstreamUnavailable(
+                "The medical safety assessment service is temporarily unavailable. "
+                "Please try again shortly."
             )
-        except Exception as e:
-            logger.error(f"Error during query analysis: {e}")
-            return {}
 
-        if not content:
-            logger.error("LLM returned empty content for query analysis.")
-            return {}
+        prompt = system_prompt or SYSTEM_PROMPT
 
-        try:
-            return json.loads(content)
-        except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse JSON from LLM: {e}\nRaw output: {content}")
-            return {}
+        for model in (self.model, self.fallback_model):
+            try:
+                content = generate_text(
+                    query_text,
+                    model=model,
+                    system_instruction=prompt,
+                    temperature=0,
+                    json_mode=True,
+                    role="query_analysis",
+                )
+                return self._parse_analysis(content)
+
+            except (OpenRouterError, ValueError) as exc:
+                logger.warning(
+                    "Query analysis failed using model %s (%s)",
+                    model,
+                    type(exc).__name__,
+                )
+
+        raise UpstreamUnavailable(
+            "The medical safety assessment service is temporarily unavailable. "
+            "Please try again shortly."
+        )
 
     async def aanalyze(self, query_text: str, *, system_prompt: str | None = None) -> dict:
-        """Async sibling of analyze(). Required by the FastAPI request path.
-
-        See ``analyze()`` for ``system_prompt`` semantics.
-        """
+        """Async analyzer using the primary model and configured fallback."""
         if not self.api_key:
-            return {"error": "API key missing"}
-
-        try:
-            content = await generate_text_async(
-                query_text,
-                model=self.model,
-                system_instruction=system_prompt or SYSTEM_PROMPT,
-                temperature=0,
-                json_mode=True,
+            raise UpstreamUnavailable(
+                "The medical safety assessment service is temporarily unavailable. "
+                "Please try again shortly."
             )
-        except Exception as e:
-            logger.error(f"Error during async query analysis: {e}")
-            return {}
 
-        if not content:
-            logger.error("LLM returned empty content for query analysis.")
-            return {}
+        prompt = system_prompt or SYSTEM_PROMPT
 
-        try:
-            return json.loads(content)
-        except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse JSON from LLM: {e}\nRaw output: {content}")
-            return {}
+        for model in (self.model, self.fallback_model):
+            try:
+                content = await generate_text_async(
+                    query_text,
+                    model=model,
+                    system_instruction=prompt,
+                    temperature=0,
+                    json_mode=True,
+                    role="query_analysis",
+                )
+                return self._parse_analysis(content)
+
+            except (OpenRouterError, ValueError) as exc:
+                logger.warning(
+                    "Async query analysis failed using model %s (%s)",
+                    model,
+                    type(exc).__name__,
+                )
+
+        raise UpstreamUnavailable(
+            "The medical safety assessment service is temporarily unavailable. "
+            "Please try again shortly."
+        )

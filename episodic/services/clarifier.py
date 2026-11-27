@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 
-from graphrag.llm.gemini_client import generate_text_async
+from graphrag.llm.openrouter_client import generate_text_async
 
 from episodic.config import EpisodicConfig
 from episodic.prompts.clarification import CLARIFICATION_SYSTEM_PROMPT

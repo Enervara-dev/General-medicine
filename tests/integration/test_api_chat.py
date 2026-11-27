@@ -1,7 +1,7 @@
 """
 End-to-end FastAPI tests against the production app.
 
-These hit live Pinecone + Gemini + Neo4j + Redis (same as the episodic
+These hit live Pinecone + OpenRouter + Neo4j + Redis (same as the episodic
 integration tests). Run with:
     pytest -m episodic_integration tests/integration/test_api_chat.py -v
 """

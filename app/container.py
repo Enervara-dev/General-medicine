@@ -6,7 +6,7 @@ Holds:
     session_manager    — Memory_Layer.SessionManager (async-native Redis)
     vector_retriever   — graphrag.retrievers.PineconeRetriever (sync; wrapped at call sites)
     kg_retriever       — graphrag.retrievers.Neo4jRetriever (sync; wrapped at call sites)
-    llm                — graphrag.llm.gemini_llm.GeminiLLM
+    llm                — graphrag.llm.openrouter_llm.OpenRouterLLM
     analyzer           — graphrag.query_understanding.analyzer.MedicalQueryAnalyzer
     episodic           — episodic.api.dependencies.EpisodicContainer
     orchestrator       — app.services.orchestration.pipeline.AsyncOrchestrator
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from app.specialty import SpecialtyRegistry
     from episodic.api.dependencies import EpisodicContainer
     from graphrag.config.settings import Settings
-    from graphrag.llm.gemini_llm import GeminiLLM
+    from graphrag.llm.openrouter_llm import OpenRouterLLM
     from graphrag.query_understanding.analyzer import MedicalQueryAnalyzer
     from graphrag.retrieval.retriever_factory import PineconeRetrieverFactory
     from graphrag.retrievers.neo4j_retriever import Neo4jRetriever, NullNeo4jRetriever
@@ -51,7 +51,7 @@ class AppContainer:
     # general_medicine, via the same account resolution).
     vector_retriever_factory: PineconeRetrieverFactory
     kg_retriever: Neo4jRetriever | NullNeo4jRetriever
-    llm: GeminiLLM
+    llm: OpenRouterLLM
     analyzer: MedicalQueryAnalyzer
     episodic: EpisodicContainer | None
     media_pipeline: MediaPipeline
@@ -119,7 +119,7 @@ async def build_container() -> AppContainer:
     from app.services.media import MediaPipeline
     from app.services.orchestration.pipeline import AsyncOrchestrator
     from app.specialty import get_registry as get_specialty_registry
-    from graphrag.llm.gemini_llm import GeminiLLM
+    from graphrag.llm.openrouter_llm import OpenRouterLLM
     from graphrag.query_understanding.analyzer import MedicalQueryAnalyzer
     from graphrag.retrieval.retriever_factory import PineconeRetrieverFactory
     from graphrag.retrievers.neo4j_retriever import build_neo4j_retriever
@@ -152,7 +152,7 @@ async def build_container() -> AppContainer:
     # GRAPH_RETRIEVAL_ENABLED is false (the default) — see
     # graphrag/retrievers/neo4j_retriever.py::build_neo4j_retriever.
     kg_retriever = build_neo4j_retriever(settings.GRAPH_RETRIEVAL_ENABLED)
-    llm = GeminiLLM()
+    llm = OpenRouterLLM()
     analyzer = MedicalQueryAnalyzer()
 
     episodic = None

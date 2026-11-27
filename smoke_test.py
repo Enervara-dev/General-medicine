@@ -1,7 +1,7 @@
 """
 Smoke tests for NDJSON STAGE-4 block streaming.
 
-Runs fully offline — Gemini is stubbed at the token-stream level. Covers the
+Runs fully offline — OpenRouter is stubbed at the token-stream level. Covers the
 acceptance criteria from the task spec:
 
   * streamed lines each validate as a Block (incremental render)
@@ -20,8 +20,8 @@ from __future__ import annotations
 import asyncio
 import os
 
-# Make GeminiLLM construct without real credentials.
-os.environ.setdefault("GEMINI_API_KEY", "test-key")
+# Make OpenRouterLLM construct without real credentials.
+os.environ.setdefault("OPENROUTER_API_KEY", "test-key")
 
 from graphrag.domain.messages import (
     canned_blocks_for,
@@ -162,21 +162,21 @@ def test_terminal_helper_and_render():
     assert "Night cough" in text and "Post-nasal drip" in text
 
 
-def test_generate_blocks_with_stubbed_gemini(monkeypatch=None):
-    """End-to-end GeminiLLM.generate_blocks with the token stream stubbed."""
-    import graphrag.llm.gemini_client as gc
-    import graphrag.llm.gemini_llm as gl
+def test_generate_blocks_with_stubbed_openrouter(monkeypatch=None):
+    """End-to-end OpenRouterLLM.generate_blocks with the token stream stubbed."""
+    import graphrag.llm.openrouter_client as oc
+    import graphrag.llm.openrouter_llm as gl
 
     def fake_stream(*, user_prompt, model=None, system_instruction=None, temperature=None):
         yield from _GOOD_TOKENS
 
-    # Patch the symbol the GeminiLLM module actually calls, and skip client init.
+    # Patch the symbols the OpenRouterLLM module actually calls, and skip client init.
     orig_stream = gl.generate_stream
-    orig_get_client = gc.get_client
+    orig_get_client = gl.get_client
     gl.generate_stream = fake_stream
-    gc.get_client = lambda: object()
+    gl.get_client = lambda: object()
     try:
-        llm = gl.GeminiLLM()
+        llm = gl.OpenRouterLLM()
         blocks = list(
             llm.generate_blocks(
                 query_text="why do I cough at night",
@@ -187,7 +187,7 @@ def test_generate_blocks_with_stubbed_gemini(monkeypatch=None):
         )
     finally:
         gl.generate_stream = orig_stream
-        gc.get_client = orig_get_client
+        gl.get_client = orig_get_client
 
     types = [b.type for b in blocks]
     assert "follow_up_questions" not in types  # terminal drop

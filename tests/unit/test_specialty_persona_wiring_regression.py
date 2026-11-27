@@ -20,7 +20,7 @@ the exact method whose signature was broken:
    containers instead.
 
 These tests exercise the REAL methods (only the network-calling leaf —
-generate_text_async / GeminiLLM / Pinecone — is stubbed or import-checked),
+generate_text_async / OpenRouterLLM / Pinecone — is stubbed or import-checked),
 specifically so a future refactor that drops a keyword again fails loudly in
 `pytest tests/unit`, not just in a live run.
 """
@@ -81,7 +81,7 @@ async def test_answer_async_real_method_accepts_specialty_persona_kwarg(monkeypa
         return "stub answer"
 
     monkeypatch.setattr(
-        "graphrag.llm.gemini_client.generate_text_async", fake_generate_text_async
+        "graphrag.llm.openrouter_client.generate_text_async", fake_generate_text_async
     )
 
     # _answer_async only touches self via nothing (it's self-less besides

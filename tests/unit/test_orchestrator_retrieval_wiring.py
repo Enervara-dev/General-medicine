@@ -7,7 +7,7 @@ Proves the actual wiring, end to end through AsyncOrchestrator.run():
 
 using a REAL SessionManager (in-memory fallback — no Redis needed), REAL
 routing/query-config logic, and REAL SpecialtyRegistry, with only the
-analyzer (no Gemini call) and the final answer LLM call stubbed. This is
+analyzer (no OpenRouter call) and the final answer LLM call stubbed. This is
 deliberately NOT a fully-mocked unit test of the factory in isolation (that
 lives in tests/unit/test_pinecone_account_resolution.py) — it exercises the
 orchestrator's own retrieval stage to prove the wiring is real, not just
