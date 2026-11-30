@@ -1,11 +1,11 @@
 import asyncio
-import json
 
 from graphrag.config.settings import settings
+from graphrag.domain.messages import canned_blocks_for
 from graphrag.retrievers.pinecone_retriever import PineconeRetriever
 from graphrag.retrievers.neo4j_retriever import Neo4jRetriever
 from graphrag.processors.entity_processor import EntityProcessor
-from graphrag.llm.gemini_llm import GeminiLLM
+from graphrag.llm.openrouter_llm import OpenRouterLLM
 from graphrag.memory import SessionMemoryAdapter
 from graphrag.query_understanding import (
     RoutingMode,
@@ -14,7 +14,9 @@ from graphrag.query_understanding import (
     is_trivial_input,
 )
 from graphrag.query_understanding.analyzer import MedicalQueryAnalyzer
+
 from graphrag.utils.logger import get_logger
+from graphrag.validators.answer_validator import render_blocks_text
 
 logger = get_logger(__name__)
 
@@ -26,17 +28,16 @@ class GraphRAGPipeline:
         try:
             self.pinecone_retriever = PineconeRetriever()
             self.neo4j_retriever    = Neo4jRetriever()
-            self.llm                = GeminiLLM()
+            self.llm                = OpenRouterLLM()
             self.entity_processor   = EntityProcessor()
             self.query_analyzer     = MedicalQueryAnalyzer()
             self.memory_adapter     = SessionMemoryAdapter(redis_url=redis_url)
 
             self._episodic = None
-            # Persistent event loop for the episodic async calls. Created lazily
+            # Persistent event loop for episodic async calls. Created lazily
             # on first use so we don't pay startup cost when --user-id is unused.
-            # Using one loop for the whole pipeline lifetime (vs asyncio.run per
-            # call) prevents the 'Event loop is closed' error from the genai
-            # SDK's cached AsyncClient binding to a now-dead loop.
+            # Reusing one loop keeps shared async HTTP resources bound to a
+            # consistent event loop across multiple turns.
             self._loop = None
             if settings.EPISODIC_MEMORY_ENABLED:
                 try:
@@ -95,29 +96,34 @@ class GraphRAGPipeline:
 
         followup_questions = []
         if analysis and "error" not in analysis and analysis.get("final_action"):
-            logger.info(f"🧠 Analysis Results:\n{json.dumps(analysis, indent=2)}")
+            logger.info(
+                "🧠 Analysis summary: risk_level=%s intent=%s final_action=%s",
+                analysis.get("risk_level"),
+                analysis.get("intent"),
+                analysis.get("final_action"),
+            )
 
             final_action = analysis.get("final_action")
-            if final_action == "refuse":
-                msg = "❌ I can only answer healthcare-related questions. Please ask a medical question."
+
+            if final_action in {
+                "refuse",
+                "emergency_redirect",
+                "mental_health_crisis",
+            }:
+                response_blocks = canned_blocks_for(final_action)
+                msg = render_blocks_text(response_blocks)
+
                 print(f"\n{msg}\n")
                 self.memory_adapter.update_after_interaction(
                     session=session,
                     user_query=original_query_text,
                     assistant_answer=msg,
                     analysis=analysis,
-                    query_type="unknown",
-                )
-                return msg
-            elif final_action == "emergency_redirect":
-                msg = "🚨 EMERGENCY: Your symptoms sound like a serious emergency. Please call emergency services (112 / 911) immediately or go to the nearest hospital."
-                print(f"\n{msg}\n")
-                self.memory_adapter.update_after_interaction(
-                    session=session,
-                    user_query=original_query_text,
-                    assistant_answer=msg,
-                    analysis=analysis,
-                    query_type="emergency",
+                    query_type=(
+                        "emergency"
+                        if final_action in {"emergency_redirect", "mental_health_crisis"}
+                        else "unknown"
+                    ),
                 )
                 return msg
 
@@ -293,7 +299,7 @@ class GraphRAGPipeline:
         """
         STAGE-4 answer as a stream of validated UI blocks (NDJSON path).
 
-        Mirrors ``run()`` stage-for-stage, but STAGE 4 streams Gemini tokens
+        Mirrors ``run()`` stage-for-stage, but STAGE 4 streams OpenRouter tokens
         through the per-line block validator and yields ``Block`` objects as
         they validate. refuse / emergency short-circuits yield canned builder
         blocks instead of calling the LLM. The CLI prints each block as one
@@ -475,9 +481,8 @@ class GraphRAGPipeline:
         """
         Run a coroutine on the pipeline's persistent event loop.
 
-        Pinned to one loop for the pipeline's lifetime so the genai SDK's
-        cached AsyncClient (and any other async http session it holds onto)
-        stays bound to a live loop across multiple turns.
+        Reusing one loop keeps shared async HTTP resources bound to a
+        consistent event loop across multiple turns.
         """
         if self._loop is None or self._loop.is_closed():
             self._loop = asyncio.new_event_loop()

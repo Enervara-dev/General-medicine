@@ -146,7 +146,7 @@ fuller migration phases.
 
 - **Run:** `uv sync` then `uv run pytest tests/unit -q` (120 tests, ~1s).
   Smoke: `uv run python smoke_test.py`.
-- **Env:** copy `.env.example` → `.env`; needs `GEMINI_API_KEY`. Redis/Pinecone/
+- **Env:** copy `.env.example` → `.env`; needs `OPENROUTER_API_KEY`. Redis/Pinecone/
   Neo4j optional — code falls back (in-memory session, skipped episodic).
 - **Don't** edit `app/services/orchestration/prompt_layers.py` rule text without
   updating `tests/unit/test_prompt_layers.py` — the prompt contract is

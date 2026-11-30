@@ -5,7 +5,7 @@ ContradictionService — detects clinical contradictions between a new claim
 Strategy:
   1. Narrow the candidate set: pull the top-K episodes most semantically
      similar to the new claim (already what RetrieverService does).
-  2. Hand those + the new claim to a small Gemini model in JSON mode.
+  2. Hand those + the new claim to a small OpenRouter model in JSON mode.
   3. The model returns explicit (prior_episode_id, reason, severity) tuples.
 
 The service NEVER stores anything itself; the caller decides whether to
@@ -18,7 +18,7 @@ import json
 import logging
 from typing import Iterable
 
-from graphrag.llm.gemini_client import generate_text_async
+from graphrag.llm.openrouter_client import generate_text_async
 
 from episodic.config import EpisodicConfig
 from episodic.prompts.contradiction import CONTRADICTION_SYSTEM_PROMPT

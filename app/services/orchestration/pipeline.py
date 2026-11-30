@@ -4,13 +4,13 @@ AsyncOrchestrator — async-native port of GraphRAGPipeline.run().
 Stage-by-stage parity with the existing sync pipeline:
 
     -2  Session memory load (async — SessionManager directly)
-    -1  Medical query analyzer (async — Gemini JSON mode)
+    -1  Medical query analyzer (async — OpenRouter JSON mode)
      0  Routing decision (pure)
      1  Pinecone retrieval (sync client → asyncio.to_thread)
      2  Entity extraction (pure / CPU)
      3  Neo4j traversal (sync driver → asyncio.to_thread)
    3.5  Episodic memory context (async-native)
-     4  Gemini answer (async non-streaming; streaming path in stream())
+     4  OpenRouter answer (async non-streaming; streaming path in stream())
      5  Episodic ingest (async-native, fire-and-forget)
     5b  Session save (async)
 
@@ -27,6 +27,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from app.core.exceptions import AppError, UpstreamUnavailable
 from app.services.memory.session import (
     assemble_memory_payload,
     build_retrieval_query,
@@ -358,9 +359,9 @@ class AsyncOrchestrator:
         it is resolved (and an unknown specialty string rejected) once, at
         the HTTP route boundary, before this generator starts.
         """
-        from app.services.llm.streaming import stream_gemini_tokens
+        from app.services.llm.streaming import stream_openrouter_tokens
         from graphrag.config.settings import settings as cfg
-        from graphrag.llm.gemini_client import DEFAULT_MODEL
+        from graphrag.llm.openrouter_client import DEFAULT_MODEL
 
         session_id = identity.session_id
         user_id = identity.user_id
@@ -517,7 +518,7 @@ class AsyncOrchestrator:
             answer_chunks: list[str] = []
             from graphrag.text.sanitize import strip_emojis
 
-            async for piece in stream_gemini_tokens(
+            async for piece in stream_openrouter_tokens(
                 model=cfg.ANSWER_MODEL or DEFAULT_MODEL,
                 system_instruction=system_prompt,
                 user_prompt=user_prompt,
@@ -576,8 +577,26 @@ class AsyncOrchestrator:
             }
 
         except Exception as exc:
-            logger.exception("Streaming pipeline failed: %s", exc)
-            yield {"type": "error", "error": {"code": "PIPELINE_ERROR", "message": str(exc)}}
+            logger.error(
+                "Streaming pipeline failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            if isinstance(exc, AppError):
+                error_code = exc.code
+                error_message = exc.message
+            else:
+                error_code = "PIPELINE_ERROR"
+                error_message = (
+                    "Sorry — something went wrong while generating the answer. "
+                    "Please try again."
+                )
+            yield {
+                "type": "error",
+                "error": {
+                    "code": error_code,
+                    "message": error_message,
+                },
+            }
 
     # ------------------------------------------------------------------
     # Public — streaming typed UI blocks (NDJSON transport)
@@ -593,7 +612,7 @@ class AsyncOrchestrator:
         """
         STAGE-4 answer as a stream of validated UI blocks.
 
-        Same pre-LLM stages as run()/stream(); STAGE 4 streams Gemini tokens
+        Same pre-LLM stages as run()/stream(); STAGE 4 streams OpenRouter tokens
         through the per-line block validator (partial recovery) and yields
         Block objects as they validate — the first block reaches the client
         without buffering the whole answer. refuse / emergency short-circuits
@@ -602,10 +621,10 @@ class AsyncOrchestrator:
 
         See run()'s docstring for ``specialty_config`` resolution semantics.
         """
-        from app.services.llm.streaming import stream_gemini_tokens
+        from app.services.llm.streaming import stream_openrouter_tokens
         from graphrag.config.settings import settings as cfg
         from graphrag.domain.messages import canned_blocks_for, is_terminal_turn
-        from graphrag.llm.gemini_client import DEFAULT_MODEL
+        from graphrag.llm.openrouter_client import DEFAULT_MODEL
         from graphrag.processors.entity_processor import EntityProcessor
         from graphrag.validators.answer_validator import aiter_blocks, render_blocks_text
 
@@ -748,7 +767,7 @@ class AsyncOrchestrator:
                 specialty_persona=specialty_config.persona,
             )
 
-            token_stream = stream_gemini_tokens(
+            token_stream = stream_openrouter_tokens(
                 model=cfg.ANSWER_MODEL or DEFAULT_MODEL,
                 system_instruction=system_prompt,
                 user_prompt=user_prompt,
@@ -806,7 +825,10 @@ class AsyncOrchestrator:
             )
 
         except Exception as exc:
-            logger.exception("Block stream pipeline failed: %s", exc)
+            logger.error(
+                "Block stream pipeline failed (error_type=%s)",
+                type(exc).__name__,
+            )
             # Surface a terminal warning block so the client isn't left hanging
             # mid-stream with a silently dropped connection. Mirrors
             # RAG-pulmonology's api.py::ndjson_stream() error path (see
@@ -815,11 +837,18 @@ class AsyncOrchestrator:
             # answer and render it accordingly.
             from graphrag.schemas.blocks import WarningBlock, WarningData
 
+            warning_text = (
+                exc.message
+                if isinstance(exc, AppError)
+                else (
+                    "Sorry — something went wrong while generating the answer. "
+                    "Please try again."
+                )
+            )
             yield WarningBlock(
                 type="warning",
                 data=WarningData(
-                    text="Sorry — something went wrong while generating the answer. "
-                    "Please try again.",
+                    text=warning_text,
                     severity="info",
                 ),
             )
@@ -845,7 +874,7 @@ class AsyncOrchestrator:
         specialty_persona: str | None = None,
     ) -> str:
         """
-        Non-streaming Gemini answer. Reuses GeminiLLM's prompt assembly but
+        Non-streaming OpenRouter answer. Reuses OpenRouterLLM's prompt assembly but
         bypasses the sync stdout-printing path. When ``media`` parts are given
         the answer call is multimodal; ``media_context`` adds extracted text.
 
@@ -854,7 +883,7 @@ class AsyncOrchestrator:
         general-medicine identity text (see prompt_layers.layer_core_identity).
         """
         from graphrag.config.settings import settings as cfg
-        from graphrag.llm.gemini_client import DEFAULT_MODEL, generate_text_async
+        from graphrag.llm.openrouter_client import DEFAULT_MODEL, generate_text_async
 
         system_prompt, user_prompt = _compose_answer_prompts(
             query=query,
@@ -880,14 +909,21 @@ class AsyncOrchestrator:
                 temperature=0.2,
                 media=media or None,
             )
-            # Deterministic backstop: the prompt (layer_safety_policy) already
-            # tells the model never to use emojis, but a prompt instruction is
-            # not a guarantee, and this is the one place every /chat /
-            # /chat/stream answer is produced. See graphrag/text/sanitize.py.
-            return strip_emojis(text) or ""
+        except AppError:
+            # Preserve an existing application-level error and its safe message.
+            raise
         except Exception as exc:
-            logger.exception("LLM answer failed: %s", exc)
-            return ""
+            logger.error(
+                "LLM answer generation failed (error_type=%s)",
+                type(exc).__name__,
+            )
+            raise UpstreamUnavailable(
+                "The answer generation service is temporarily unavailable. "
+                "Please try again shortly."
+            ) from exc
+
+        # Deterministic backstop: remove emojis from the generated answer.
+        return strip_emojis(text) or ""
 
     def _health_profile_block(
         self, identity: IdentityContext, analysis, query: str

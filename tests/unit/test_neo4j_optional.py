@@ -59,7 +59,7 @@ def test_graph_retrieval_disabled_by_default_in_settings():
 
 def test_validate_required_does_not_need_neo4j_password_when_disabled():
     s = Settings(
-        PINECONE_API_KEY="x", GEMINI_API_KEY="y",
+        PINECONE_API_KEY="x", OPENROUTER_API_KEY="y",
         NEO4J_PASSWORD=None, GRAPH_RETRIEVAL_ENABLED=False,
     )
     s.validate_required("api")  # must not raise
@@ -78,7 +78,7 @@ def test_validate_required_does_not_need_neo4j_password_for_string_env_false():
     s = Settings(
         _env_file=None,
         PINECONE_API_KEY="x",
-        GEMINI_API_KEY="y",
+        OPENROUTER_API_KEY="y",
         NEO4J_PASSWORD=None,
         GRAPH_RETRIEVAL_ENABLED="false",
     )
@@ -94,7 +94,7 @@ def test_validate_required_needs_neo4j_password_when_enabled():
     from graphrag.config.settings import ConfigError
 
     s = Settings(
-        PINECONE_API_KEY="x", GEMINI_API_KEY="y",
+        PINECONE_API_KEY="x", OPENROUTER_API_KEY="y",
         NEO4J_PASSWORD=None, GRAPH_RETRIEVAL_ENABLED=True,
     )
     with pytest.raises(ConfigError, match="NEO4J_PASSWORD"):

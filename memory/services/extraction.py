@@ -4,7 +4,7 @@ ExtractionService — turn raw conversation text into ClinicalFactCandidate[].
 Strategy:
     1. Cheap rule-based pre-extraction for high-confidence patterns
        (re-use the legacy regex set from state_extractor.py during migration).
-    2. LLM call against a small fast Gemini model in JSON mode.
+    2. LLM call against a small fast OpenRouter model in JSON mode.
     3. Merge + dedupe.
 
 The service does NOT persist anything — it only proposes. Persistence is the
@@ -18,7 +18,7 @@ import logging
 from typing import Iterable
 
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import DEFAULT_MODEL, generate_text_async
+from graphrag.llm.openrouter_client import DEFAULT_MODEL, generate_text_async
 from memory.prompts.extraction import (
     EXTRACTION_JSON_SCHEMA,
     EXTRACTION_SYSTEM_PROMPT,
@@ -31,10 +31,10 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MODEL = getattr(settings, "EXTRACTION_MODEL", None) or DEFAULT_MODEL
 
 # Schema reminder appended to the prompt so the model emits a stable shape.
-# Gemini's `response_mime_type=application/json` guarantees valid JSON; this
+# OpenRouter JSON mode requests a JSON response; this
 # guides the structure since we don't pass an OpenAPI response_schema (the
-# legacy schema uses OpenAI-style features Gemini's response_schema doesn't
-# accept verbatim).
+# legacy schema contains fields that we don't pass as a provider-specific
+# response schema.
 _SCHEMA_HINT = (
     "Emit a single JSON object: {\"facts\": [...]}. "
     "Each fact must include fact_type, canonical_name, value, "
@@ -50,14 +50,10 @@ class ExtractionService:
     def __init__(
         self,
         *,
-        api_key: str | None = None,
         model: str = _DEFAULT_MODEL,
-        timeout_s: float = 20.0,
         min_confidence: float = 0.6,
     ) -> None:
-        self._api_key = api_key or settings.GEMINI_API_KEY
         self._model = model
-        self._timeout = timeout_s
         self._min_confidence = min_confidence
 
     async def extract(
@@ -73,8 +69,8 @@ class ExtractionService:
         """
         if not utterance or not utterance.strip():
             return []
-        if not self._api_key:
-            logger.warning("GEMINI_API_KEY missing — extraction disabled")
+        if not settings.OPENROUTER_API_KEY:
+            logger.warning("OPENROUTER_API_KEY missing — extraction disabled")
             return []
 
         user_prompt = utterance.strip()
@@ -95,7 +91,10 @@ class ExtractionService:
                 json_mode=True,
             )
         except Exception as exc:
-            logger.exception("Extraction LLM call failed: %s", exc)
+            logger.error(
+                "Extraction LLM call failed (error_type=%s)",
+                type(exc).__name__,
+            )
             return []
 
         try:

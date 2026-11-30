@@ -1,38 +1,40 @@
-import os
+
+"""Check OpenRouter connectivity using the configured primary model."""
 
 from dotenv import load_dotenv
 
 
-def check_gemini_api():
+def check_openrouter_api() -> None:
     load_dotenv()
-    api_key = os.getenv("GEMINI_API_KEY")
 
-    if not api_key:
-        print("❌ GEMINI_API_KEY not found in .env file.")
+    # Import after loading .env so settings pick up the environment values.
+    from graphrag.config.settings import settings
+    from graphrag.llm.openrouter_client import (
+        DEFAULT_MODEL,
+        OpenRouterError,
+        generate_text,
+    )
+
+    if not settings.OPENROUTER_API_KEY:
+        print("OPENROUTER_API_KEY not found in .env or environment.")
         return
 
-    try:
-        from google import genai
-    except ImportError:
-        print("❌ google-genai is not installed. Run: pip install -e .")
-        return
-
-    model = "gemini-2.5-flash-lite"
-    print(f"🔄 Testing Gemini API with model: {model}")
-    print("⏳ Sending request (NO retries)...")
+    model = DEFAULT_MODEL
+    print(f"Testing OpenRouter API with model: {model}")
+    print("Sending request...")
 
     try:
-        client = genai.Client(api_key=api_key)
-        resp = client.models.generate_content(
+        response = generate_text(
+            "Reply with: OpenRouter API is working.",
             model=model,
-            contents="Hello, this is a quick API test.",
         )
-        print("\n📝 Response text:")
-        print(resp.text)
-        print("\n✅ API is working correctly!")
-    except Exception as e:
-        print(f"\n❌ API call failed: {e}")
+        print("\nResponse:")
+        print(response)
+        print("\nOpenRouter API is working correctly!")
+
+    except OpenRouterError as error:
+        print(f"\nOpenRouter API call failed: {error}")
 
 
 if __name__ == "__main__":
-    check_gemini_api()
+    check_openrouter_api()

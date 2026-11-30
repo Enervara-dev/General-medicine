@@ -32,8 +32,8 @@ openpyxl>=3.1.0
 pandas>=2.0.0
 tqdm>=4.66.0
 
-# --- Google Gemini SDK (answer, classification, extraction, summarization) ---
-google-genai>=1.0.0
+# --- OpenRouter client (OpenAI-compatible SDK) ---
+openai>=3.60.0,<4.0.0
 
 # --- System trust store bridge (enterprise Windows TLS interception) ---
 truststore>=0.10.0

@@ -55,7 +55,7 @@ class MediaPart:
     """
     A single non-text part bound for the multimodal LLM.
 
-    Structurally matches ``graphrag.llm.gemini_client.MediaLike`` so it can be
+    Structurally matches ``graphrag.llm.openrouter_client.MediaLike`` so it can be
     handed straight to the LLM client without coupling that boundary to this
     package.
     """

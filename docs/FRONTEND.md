@@ -627,8 +627,8 @@ Every handled error uses one shape:
 |---|---|---|
 | 400 | `INVALID_INPUT` | Body failed Pydantic validation, query too long/short. |
 | 401 | `UNAUTHORIZED` | `API_KEY` is set on the backend and the header is missing/wrong. |
-| 429 | `RATE_LIMITED` | Upstream (Gemini quota) or in-app limit hit. Retry after a back-off. |
-| 502/503 | `UPSTREAM_UNAVAILABLE` | Pinecone, Neo4j, Redis, or Gemini failed. The `request_id` lets you correlate to backend logs. |
+| 429 | `RATE_LIMITED` | OpenRouter provider rate limit or in-app limit hit. Retry after a back-off. |
+| 502/503 | `UPSTREAM_UNAVAILABLE` | A required upstream service (such as Pinecone, Neo4j, or OpenRouter) failed. The `request_id` lets you correlate to backend logs. |
 | 500 | `INTERNAL_ERROR` | Catch-all. Bug. Quote the `request_id` when reporting. |
 
 Frontend recipe:
@@ -788,7 +788,7 @@ for await (const ev of streamChat(BASE, { query: "…", session_id }, { apiKey }
 
 ### Cancellation
 
-Pass an `AbortController.signal`. Aborting closes the underlying connection; the backend cancels its in-flight Gemini stream within ~500 ms.
+Pass an `AbortController.signal`. Aborting closes the underlying connection; the backend cancels its in-flight OpenRouter async stream.
 
 ```ts
 const ac = new AbortController();
@@ -976,7 +976,7 @@ Mitigations:
 
 ### Rate limiting
 
-There's no in-app rate limiter today. The bottleneck is the Gemini API quota — when it's exhausted you'll see `RATE_LIMITED`. Frontends should:
+There's no in-app rate limiter today. The upstream LLM provider is subject to rate limits — when OpenRouter returns HTTP 429, you'll see `RATE_LIMITED`. Frontends should:
 - Disable the send button while a turn is in flight.
 - Back off (1 s → 2 s → 4 s) on `RATE_LIMITED`, max 3 tries, then surface "service busy, try in a minute".
 

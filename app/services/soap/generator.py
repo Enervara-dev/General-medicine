@@ -3,8 +3,9 @@ SOAP note generation — prompt, context assembly, LLM call, and parsing.
 
 Pure helpers (``build_soap_context``, ``parse_soap``) plus two thin entry points
 (``generate_soap_async`` for FastAPI, ``generate_soap_sync`` for the CLI) that
-differ only in which Gemini call they use. Both build the same context from the
-session and parse the model's strict-JSON reply into the four SOAP sections.
+differ only in whether they use the synchronous or asynchronous OpenRouter
+client. Both build the same context from the session and parse the model's
+strict-JSON reply into the four SOAP sections.
 """
 
 from __future__ import annotations
@@ -138,8 +139,8 @@ def parse_soap(raw: str | None) -> dict[str, Any]:
 
 
 async def generate_soap_async(session: SessionMemory, *, model: str) -> dict[str, Any]:
-    """Generate SOAP sections for a session using the async Gemini client."""
-    from graphrag.llm.gemini_client import generate_text_async
+    """Generate SOAP sections for a session using the asynchronous OpenRouter client."""
+    from graphrag.llm.openrouter_client import generate_text_async
     from graphrag.text.sanitize import sanitize_value
 
     context = build_soap_context(session)
@@ -156,8 +157,8 @@ async def generate_soap_async(session: SessionMemory, *, model: str) -> dict[str
 
 
 def generate_soap_sync(session: SessionMemory, *, model: str) -> dict[str, Any]:
-    """Generate SOAP sections for a session using the sync Gemini client (CLI)."""
-    from graphrag.llm.gemini_client import generate_text
+    """Generate SOAP sections for a session using the sync OpenRouter client (CLI)."""
+    from graphrag.llm.openrouter_client import generate_text
     from graphrag.text.sanitize import sanitize_value
 
     context = build_soap_context(session)

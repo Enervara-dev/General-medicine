@@ -183,7 +183,7 @@ async def test_answer_async_sanitizes_an_emoji_laden_llm_response(monkeypatch):
     async def fake_generate_text_async(user_prompt, *, model, system_instruction, temperature, media=None):
         return f"This looks like a mild case {EMOJI} rest and fluids should help."
 
-    monkeypatch.setattr("graphrag.llm.gemini_client.generate_text_async", fake_generate_text_async)
+    monkeypatch.setattr("graphrag.llm.openrouter_client.generate_text_async", fake_generate_text_async)
 
     orchestrator = AsyncOrchestrator.__new__(AsyncOrchestrator)
     answer = await AsyncOrchestrator._answer_async(
@@ -200,17 +200,34 @@ async def test_answer_async_sanitizes_an_emoji_laden_llm_response(monkeypatch):
     assert answer == "This looks like a mild case rest and fluids should help."
 
 
-async def test_answer_async_handles_llm_failure_without_crashing_the_sanitizer(monkeypatch):
+async def test_answer_async_raises_safe_error_when_llm_fails(monkeypatch):
+    import pytest
+    from app.core.exceptions import UpstreamUnavailable
+
     async def failing(*a, **kw):
         raise RuntimeError("upstream unavailable")
 
-    monkeypatch.setattr("graphrag.llm.gemini_client.generate_text_async", failing)
-    orchestrator = AsyncOrchestrator.__new__(AsyncOrchestrator)
-    answer = await AsyncOrchestrator._answer_async(
-        orchestrator, query="x", memory_context="", conversation_history="",
-        vector_context="", graph_context="", query_type="symptom_query", goal="g",
+    monkeypatch.setattr(
+        "graphrag.llm.openrouter_client.generate_text_async",
+        failing,
     )
-    assert answer == ""
+    orchestrator = AsyncOrchestrator.__new__(AsyncOrchestrator)
+
+    with pytest.raises(UpstreamUnavailable) as exc_info:
+        await AsyncOrchestrator._answer_async(
+            orchestrator,
+            query="x",
+            memory_context="",
+            conversation_history="",
+            vector_context="",
+            graph_context="",
+            query_type="symptom_query",
+            goal="g",
+        )
+
+    assert exc_info.value.code == "UPSTREAM_UNAVAILABLE"
+    assert "temporarily unavailable" in str(exc_info.value).lower()
+    assert "upstream unavailable" not in str(exc_info.value).lower()
 
 
 async def test_soap_generator_sanitizes_emoji_in_every_section(monkeypatch):
@@ -228,7 +245,7 @@ async def test_soap_generator_sanitizes_emoji_in_every_section(monkeypatch):
             "unavailable": [f"Vitals not recorded {EMOJI}"],
         })
 
-    monkeypatch.setattr("graphrag.llm.gemini_client.generate_text_async", fake_generate_text_async)
+    monkeypatch.setattr("graphrag.llm.openrouter_client.generate_text_async", fake_generate_text_async)
     sections = await generate_soap_async(SessionMemory(), model="stub-model")
 
     for key in ("subjective", "objective", "assessment", "plan"):

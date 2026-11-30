@@ -22,7 +22,7 @@ import logging
 from typing import Protocol, Sequence, runtime_checkable
 
 from graphrag.config.settings import settings
-from graphrag.llm.gemini_client import MediaLike, generate_text_async
+from graphrag.llm.openrouter_client import MediaLike, generate_text_async
 
 from app.services.media.classifier import GenerateFn
 from app.services.media.types import (

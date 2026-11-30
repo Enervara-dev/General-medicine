@@ -96,7 +96,7 @@ async def chat(req: ChatRequest, request: Request, ctx: ContainerDep) -> ChatRes
     Run one full pipeline turn and return the answer + per-stage timing.
 
     The orchestrator pulls session memory, runs analyzer + retrieval + KG +
-    optional episodic context, then asks Gemini for a non-streaming answer.
+    optional episodic context, then asks the OpenRouter model for a non-streaming answer.
     """
     request_id = _request_id(request)
     identity = _resolve_identity(

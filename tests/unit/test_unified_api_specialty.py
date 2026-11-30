@@ -1,6 +1,6 @@
 """
 Unit-level test of the unified /chat API's `specialty` field, against a
-mocked AppContainer (no real Pinecone/Gemini/Neo4j/Redis) — complements the
+mocked AppContainer (no real Pinecone/OpenRouter/Neo4j/Redis) — complements the
 live tests/integration/test_api_chat.py suite.
 
 Confirms: (1) the API accepts `specialty` explicitly; (2) omitting it

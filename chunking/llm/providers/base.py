@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
 from typing import Optional
 
+
 class BaseLLMProvider(ABC):
-    def __init__(self, api_key: str, model_name: str):
-        self.api_key = api_key
+    def __init__(self, model_name: str):
         self.model_name = model_name
 
     @abstractmethod
